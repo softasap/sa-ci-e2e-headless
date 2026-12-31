@@ -1,13 +1,13 @@
----
-- hosts: all
-  roles:
-    - {
-        role: "role_under_test",
-        docker_test: true,
-        option_install_java: true,
-        option_nodejs_install_with_nvm: true,
-        browser_phantomjs: false,
-        browser_chromium: false,
-        browser_firefox: false,
-        browser_google_chrome: false
-      }
+# Legacy direct-playbook test entry point (not used by molecule).
+# The role name is never hardcoded: pass it via extra vars, e.g.
+#   ansible-playbook -i inventory -e role_under_test=my-role tests/test.yml
+# Molecule scenarios use include_role the same way (see molecule/*/converge.yml).
+- name: Test role under test
+  hosts: all
+  vars:
+    ansible_python_interpreter: auto
+
+  tasks:
+    - name: Apply role under test
+      ansible.builtin.include_role:
+        name: "{{ role_under_test }}"

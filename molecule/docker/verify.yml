@@ -1,0 +1,170 @@
+---
+# Verify sa-ci-e2e-headless: the browser binary exists at an absolute path,
+# the xvfb/java support binaries are present, and — GOLD — the stack actually
+# executes: a real headless render round-trips a control-side payload, and
+# the pinned selenium jar boots and reports ready via /status.
+#
+# verify is a separate play — role defaults AND role vars are NOT loaded
+# here (see sa-redis verify-var-precedence lesson), so the pinned versions
+# and package resolution below repeat defaults/main.yml + vars/main.yml.
+# Keep the three files in sync when bumping selenium_version.
+- name: Verify sa-ci-e2e-headless installation
+  hosts: all
+  gather_facts: true
+  become: true
+  vars:
+    verify_selenium_version: "4.55.0"
+    verify_selenium_dir: /usr/local/share/selenium
+    verify_selenium_jar: "{{ verify_selenium_dir }}/selenium-server-{{ verify_selenium_version }}.jar"
+    verify_selenium_port: 4555
+    verify_browser_bin: "{{ '/usr/bin/google-chrome' if ansible_facts['distribution'] == 'Ubuntu' else '/usr/bin/chromium' if ansible_facts['os_family'] == 'Debian' else '/usr/bin/chromium-browser' }}"
+    verify_browser_package: "{{ 'google-chrome-stable' if ansible_facts['distribution'] == 'Ubuntu' else 'chromium' }}"
+    verify_xvfb_bin: "{{ '/usr/bin/xvfb-run' if ansible_facts['os_family'] == 'Alpine' else '/usr/bin/Xvfb' }}"
+    verify_java_package: "{{ __java_package_candidates | select | first | default(__java_package_fallback) }}"
+    __java_package_candidates:
+      - "{{ 'openjdk-25-jdk' if ansible_facts['distribution'] == 'Ubuntu' and ansible_facts['distribution_major_version'] | int >= 26 else '' }}"
+      - "{{ 'openjdk-21-jdk' if ansible_facts['distribution'] == 'Ubuntu' and ansible_facts['distribution_major_version'] | int >= 22 else '' }}"
+      - "{{ 'openjdk-17-jdk' if ansible_facts['distribution'] == 'Debian' and ansible_facts['distribution_major_version'] | int == 12 else '' }}"
+      - "{{ 'openjdk-21-jdk' if ansible_facts['distribution'] == 'Debian' and ansible_facts['distribution_major_version'] | int >= 13 else '' }}"
+      - "{{ 'java-21-openjdk-devel' if ansible_facts['os_family'] == 'RedHat' else '' }}"
+      - "{{ 'openjdk17-jdk' if ansible_facts['os_family'] == 'Alpine' else '' }}"
+    __java_package_fallback: openjdk-21-jdk
+  tasks:
+    - name: Verify | Display role under test
+      ansible.builtin.debug:
+        var: role_under_test
+
+    - name: Verify | Display resolved binaries for this platform
+      ansible.builtin.debug:
+        msg: "browser={{ verify_browser_bin }} xvfb={{ verify_xvfb_bin }} jar={{ verify_selenium_jar }} on {{ ansible_distribution }} {{ ansible_distribution_version }} ({{ ansible_os_family }})"
+
+    - name: Verify | Collect installed package facts
+      ansible.builtin.package_facts:
+        manager: auto
+
+    - name: Verify | Assert the browser package is installed (deb/rpm families)
+      ansible.builtin.assert:
+        that:
+          - verify_browser_package in ansible_facts.packages
+        fail_msg: "expected browser package {{ verify_browser_package }} not installed (found browser-ish packages: {{ ansible_facts.packages.keys() | select('match', '.*(chrom|chrome).*') | list }})"
+        success_msg: "browser package {{ verify_browser_package }} is installed"
+      when: ansible_facts['os_family'] != 'Alpine'
+
+    - name: Verify | Stat browser binary (absolute path)
+      ansible.builtin.stat:
+        path: "{{ verify_browser_bin }}"
+      register: browser_bin_stat
+
+    - name: Verify | Assert browser binary exists at absolute path
+      ansible.builtin.assert:
+        that:
+          - browser_bin_stat.stat.exists
+        fail_msg: "{{ verify_browser_bin }} missing"
+        success_msg: "{{ verify_browser_bin }} present"
+
+    - name: Verify | Report observed browser version
+      ansible.builtin.command: "{{ verify_browser_bin }} --version"
+      changed_when: false
+      register: browser_version
+
+    - name: Verify | Stat xvfb binary (absolute path)
+      ansible.builtin.stat:
+        path: "{{ verify_xvfb_bin }}"
+      register: xvfb_bin_stat
+
+    - name: Verify | Assert xvfb binary exists at absolute path
+      ansible.builtin.assert:
+        that:
+          - xvfb_bin_stat.stat.exists
+        fail_msg: "{{ verify_xvfb_bin }} missing"
+        success_msg: "{{ verify_xvfb_bin }} present"
+
+    - name: Verify | /usr/bin/java -version runs (selenium runtime)
+      ansible.builtin.command: /usr/bin/java -version
+      changed_when: false
+      register: java_version
+
+    - name: Verify | Report observed java version
+      ansible.builtin.debug:
+        msg: "java reports {{ java_version.stderr_lines | default([]) | first | default(java_version.stdout) }}; distro-tracked package {{ verify_java_package }}"
+
+    # --- GOLD 1: a real headless render round-trips a control-side payload ---
+    - name: Verify | Generate unique gold payload
+      ansible.builtin.set_fact:
+        gold_payload: "sa-ci-e2e-gold-{{ inventory_hostname }}-{{ ansible_date_time.iso8601 }}-{{ 100000 | random }}"
+
+    - name: Verify | GOLD headless render of a control-side payload
+      # Container-safe flags (--no-sandbox, --disable-dev-shm-usage); unguarded
+      # in both scenarios. timeout bounds a hung render.
+      ansible.builtin.command:
+        argv:
+          - timeout
+          - "120"
+          - "{{ verify_browser_bin }}"
+          - --headless
+          - --no-sandbox
+          - --disable-gpu
+          - --disable-dev-shm-usage
+          - --dump-dom
+          - "data:text/html,<h1>{{ gold_payload }}</h1>"
+      changed_when: false
+      register: gold_render
+
+    - name: Verify | Assert gold render round-trips the payload
+      ansible.builtin.assert:
+        that:
+          - gold_payload in gold_render.stdout
+        fail_msg: "headless render did not return the control-side payload '{{ gold_payload }}'"
+        success_msg: "GOLD ok: headless render round-tripped '{{ gold_payload }}'"
+
+    # --- GOLD 2: the pinned selenium jar boots and reports ready ---
+    - name: Verify | Stat selenium jar (absolute path)
+      ansible.builtin.stat:
+        path: "{{ verify_selenium_jar }}"
+      register: selenium_jar_stat
+
+    - name: Verify | Assert selenium jar exists at absolute path
+      ansible.builtin.assert:
+        that:
+          - selenium_jar_stat.stat.exists
+        fail_msg: "{{ verify_selenium_jar }} missing"
+        success_msg: "{{ verify_selenium_jar }} present"
+
+    - name: Verify | GOLD start selenium standalone on a test port
+      # Test port (not {{ selenium_port }} 4444): on systemd hosts the role's
+      # own service already listens there.
+      ansible.builtin.shell: |
+        cd /tmp && nohup /usr/bin/java -jar {{ verify_selenium_jar }} standalone --port {{ verify_selenium_port }} > /tmp/selenium-gold.log 2>&1 & echo $!
+      register: selenium_gold_pid
+      changed_when: true
+
+    - name: Verify | Wait for selenium to report ready
+      ansible.builtin.uri:
+        url: "http://localhost:{{ verify_selenium_port }}/status"
+        return_content: true
+        status_code: 200
+      register: selenium_status
+      retries: 24
+      delay: 5
+      until:
+        - selenium_status.status == 200
+        - (selenium_status.content | from_json).value.ready | bool
+
+    - name: Verify | Assert selenium reports the pinned version and is ready
+      ansible.builtin.assert:
+        that:
+          - (selenium_status.content | from_json).value.ready | bool
+          - (selenium_status.content | from_json).value.nodes[0].version is match(verify_selenium_version)
+        fail_msg: "selenium /status not ready or version mismatch (node version: {{ (selenium_status.content | from_json).value.nodes[0].version | default('absent') }})"
+        success_msg: "GOLD ok: selenium server booted, /status ready=true, node version matches {{ verify_selenium_version }}"
+
+    - name: Verify | GOLD stop the test selenium instance
+      ansible.builtin.shell: "kill {{ selenium_gold_pid.stdout | trim }} || true"
+      changed_when: true
+
+    - name: Verify | Clean up gold artifacts
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /tmp/selenium-gold.log

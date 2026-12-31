@@ -1,2 +1,62 @@
 ---
-# vars file for sa-ci-e2e-headless
+# Per-family package maps resolved at task time (first matching family wins
+# in tasks via direct [ansible_facts['os_family']] lookup).
+#
+# Browser install shape per platform:
+#   Ubuntu (jammy/noble): chromium AND firefox apt packages are snap-only
+#     transitional packages — they fail inside containers/CI. The apt family
+#     installs Google Chrome (real .deb from dl.google.com) instead.
+#   Debian (bookworm/trixie): real chromium + chromium-driver + firefox-esr
+#     debs from the distro repos.
+#   EL9 (rocky9): chromium from EPEL, firefox from AppStream.
+#   Alpine: chromium from the community repo (binary name chromium-browser).
+__ci_e2e_base_packages:
+  Debian:
+    - xvfb
+    - x11-xkb-utils
+    - xfonts-100dpi
+    - xfonts-75dpi
+    - xfonts-scalable
+    - xfonts-base
+    - libfontconfig1
+    - libnss3
+  RedHat:
+    - xorg-x11-server-Xvfb
+    - xorg-x11-fonts-Type1
+    - dejavu-sans-fonts
+    - nss
+  Alpine:
+    - xvfb-run
+    - font-freefont
+    - nss
+__ci_e2e_chromium_packages:
+  Debian:
+    - chromium
+    - chromium-driver
+  RedHat:
+    - chromium
+  Alpine:
+    - chromium
+__ci_e2e_firefox_packages:
+  Debian:
+    - firefox-esr
+  RedHat:
+    - firefox
+
+# Chrome .deb still Depends on libasound2, which the t64 transition renamed to
+# libasound2t64 on Ubuntu >=24.04 and Debian >=13. python-apt's dep check won't
+# resolve the versioned Provides, so the right package must be present first.
+__ci_e2e_chrome_alsa_package: "{{ 'libasound2t64' if (ansible_facts['distribution'] == 'Ubuntu' and ansible_facts['distribution_major_version'] | int >= 24) or (ansible_facts['distribution'] == 'Debian' and ansible_facts['distribution_major_version'] | int >= 13) else 'libasound2' }}"
+
+# Distro-tracked OpenJDK mapping (mirrors sa-java, the accepted reference
+# role). Candidates are evaluated in order; first true condition wins.
+# The Selenium 4.x server needs a Java 11+ runtime; JDK packages are kept
+# so test-side tooling can compile too.
+__java_package_candidates:
+  - "{{ 'openjdk-25-jdk' if ansible_facts['distribution'] == 'Ubuntu' and ansible_facts['distribution_major_version'] | int >= 26 else '' }}"
+  - "{{ 'openjdk-21-jdk' if ansible_facts['distribution'] == 'Ubuntu' and ansible_facts['distribution_major_version'] | int >= 22 else '' }}"
+  - "{{ 'openjdk-17-jdk' if ansible_facts['distribution'] == 'Debian' and ansible_facts['distribution_major_version'] | int == 12 else '' }}"
+  - "{{ 'openjdk-21-jdk' if ansible_facts['distribution'] == 'Debian' and ansible_facts['distribution_major_version'] | int >= 13 else '' }}"
+  - "{{ 'java-21-openjdk-devel' if ansible_facts['os_family'] == 'RedHat' else '' }}"
+  - "{{ 'openjdk17-jdk' if ansible_facts['os_family'] == 'Alpine' else '' }}"
+__java_package_fallback: openjdk-21-jdk

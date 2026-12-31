@@ -1,54 +1,57 @@
 ---
-  - name: Browsers | Install packages required by browsers
-    apt:
-     pkg:
-      - "x11-xkb-utils"
-      - "xfonts-100dpi"
-      - "xfonts-75dpi"
-      - "xfonts-scalable"
-      - "xserver-xorg-core"
-      - "libfontconfig1-dev"
-     state: present
-    become: yes
-    tags:
-      - browsers
+# Browsers. Modern headless chromium needs no X server for --headless runs;
+# xvfb is kept for selenium-grid usage (see tasks_xvfb.yml).
+- name: Browsers | Install base packages required by browsers
+  ansible.builtin.package:
+    name: "{{ __ci_e2e_base_packages[ansible_facts['os_family']] }}"
+    state: present
+  become: true
+  tags:
+    - browsers
 
-  - name: Browsers | Install firefox browser
-    apt:
-      pkg:
-       - "firefox"
-      state: present
-    when: browser_firefox
-    become: yes
-    tags:
-      - browsers
+- name: Browsers | Install EPEL (chromium lives in EPEL on EL9)
+  ansible.builtin.package:
+    name: epel-release
+    state: present
+  when: ansible_facts['os_family'] == 'RedHat'
+  become: true
+  tags:
+    - browsers
 
-  - name: Browsers | Install chromium browser
-    apt:
-     pkg:
-      - "chromium-browser"
-     state: present
-    when: browser_chromium
-    become: yes
-    tags:
-      - browsers
+- name: Browsers | Report skipped chromium (Ubuntu ships it as a broken-in-CI snap)
+  ansible.builtin.debug:
+    msg: "Ubuntu provides chromium only as a snap transitional package (broken inside containers/CI); Google Chrome is installed instead. Set browser_google_chrome: false to skip browsers entirely."
+  when: browser_chromium and ansible_facts['distribution'] == 'Ubuntu'
+  tags:
+    - browsers
 
-  - name: Browsers | Install phantomjs
-    npm: name=phantomjs state=present global=yes executable="{{ npm_path_detected }}/npm"
-    when: browser_phantomjs
-    become: "{{ npm_is_global }}"
-    environment:
-      PATH: "{{ npm_path_detected }}:{{ ansible_env.PATH }}"
-    tags:
-      - browsers
+- name: Browsers | Install chromium browser
+  ansible.builtin.package:
+    name: "{{ __ci_e2e_chromium_packages[ansible_facts['os_family']] }}"
+    state: present
+  when: browser_chromium and ansible_facts['distribution'] != 'Ubuntu'
+  become: true
+  tags:
+    - browsers
 
-  - include: tasks_google_chrome.yml
-    when: browser_google_chrome
+- name: Browsers | Report skipped firefox (snap-only on Ubuntu, not packaged on Alpine)
+  ansible.builtin.debug:
+    msg: "firefox skipped on {{ ansible_facts['distribution'] }}: the distro does not ship a container-usable deb/apk (Ubuntu ships a snap transitional package)."
+  when: browser_firefox and ansible_facts['distribution'] == 'Ubuntu' or browser_firefox and ansible_facts['os_family'] == 'Alpine'
+  tags:
+    - browsers
 
-  - name: Browsers | Install chromedriver
-    npm: name=chromedriver state=present global=yes executable="{{ npm_path_detected }}/npm"
-    become: "{{ npm_is_global }}"
-    environment:
-      PATH: "{{ npm_path_detected }}:{{ ansible_env.PATH }}"
-    tags:
-      - browsers
+- name: Browsers | Install firefox browser
+  ansible.builtin.package:
+    name: "{{ __ci_e2e_firefox_packages[ansible_facts['os_family']] }}"
+    state: present
+  when: browser_firefox and ansible_facts['distribution'] != 'Ubuntu' and ansible_facts['os_family'] != 'Alpine'
+  become: true
+  tags:
+    - browsers
+
+- name: Import google chrome tasks
+  ansible.builtin.include_tasks: tasks_google_chrome.yml
+  when: browser_google_chrome
+  tags:
+    - browsers

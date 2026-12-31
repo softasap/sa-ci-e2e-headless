@@ -1,33 +1,86 @@
 ---
-  - name: Browsers | Check google apt
-    command: test -f /etc/apt/sources.list.d/google-chrome.list
-    register: google_apt_exists
-    changed_when: False
-    ignore_errors: True
-    tags:
-      -chrome
-      -setup
+# Google Chrome: always-current stable package from dl.google.com.
+# Debian/Ubuntu get the .deb (distro chromium is snap-broken there); RedHat
+# gets the .rpm; Alpine has no chrome package — browser_chromium covers it.
+# amd64 only — google ships no arm64 chrome packages.
+- name: Google Chrome | Check if already installed (Debian)
+  ansible.builtin.command: dpkg -s google-chrome-stable
+  register: chrome_deb_installed
+  changed_when: false
+  failed_when: false
+  when: ansible_facts['os_family'] == 'Debian'
+  tags:
+    - chrome
 
+- name: Google Chrome | Check if already installed (RedHat)
+  ansible.builtin.command: rpm -q google-chrome-stable  # noqa: command-instead-of-module
+  register: chrome_rpm_installed
+  changed_when: false
+  failed_when: false
+  when: ansible_facts['os_family'] == 'RedHat'
+  tags:
+    - chrome
 
-  - name: Browsers | Add Google Chrome key
-    apt_key: url="https://dl-ssl.google.com/linux/linux_signing_key.pub" state=present
-    become: yes
-    when: google_apt_exists.rc == 1
-    tags:
-      -chrome
-      -setup
+- name: Google Chrome | Report skipped (no Alpine package)
+  ansible.builtin.debug:
+    msg: "Google Chrome has no Alpine package; browser_chromium already provides headless chromium on Alpine."
+  when: ansible_facts['os_family'] == 'Alpine'
+  tags:
+    - chrome
 
-  - name: Browsers | Add Google Chrome repo
-    copy: content="deb [arch=amd64] http://dl.google.com/linux/chrome/deb/ stable main" dest=/etc/apt/sources.list.d/google-chrome.list owner=root group=root mode=644
-    when: google_apt_exists.rc == 1
-    become: yes
-    tags:
-      -chrome
-      -setup
+- name: Google Chrome | Download current stable .deb
+  ansible.builtin.get_url:
+    url: "https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb"
+    dest: /tmp/google-chrome-stable_current_amd64.deb
+    mode: "0644"
+    timeout: 180
+  when: ansible_facts['os_family'] == 'Debian' and chrome_deb_installed.rc != 0
+  become: true
+  retries: 3
+  delay: 10
+  register: chrome_deb
+  until: chrome_deb is not failed
+  tags:
+    - chrome
 
-  - name: Browsers | Install Google Chrome
-    apt: update_cache=yes pkg=google-chrome-stable state=installed
-    become: yes
-    tags:
-      -chrome
-      -setup
+- name: Google Chrome | Download current stable .rpm
+  ansible.builtin.get_url:
+    url: "https://dl.google.com/linux/direct/google-chrome-stable_current_x86_64.rpm"
+    dest: /tmp/google-chrome-stable_current_x86_64.rpm
+    mode: "0644"
+    timeout: 180
+  when: ansible_facts['os_family'] == 'RedHat' and chrome_rpm_installed.rc != 0
+  become: true
+  retries: 3
+  delay: 10
+  register: chrome_rpm
+  until: chrome_rpm is not failed
+  tags:
+    - chrome
+
+- name: Google Chrome | Install ALSA dependency (t64 distros renamed libasound2)
+  ansible.builtin.package:
+    name: "{{ __ci_e2e_chrome_alsa_package }}"
+    state: present
+  when: ansible_facts['os_family'] == 'Debian' and chrome_deb_installed.rc != 0
+  become: true
+  tags:
+    - chrome
+
+- name: Google Chrome | Install (.deb)
+  ansible.builtin.apt:
+    deb: /tmp/google-chrome-stable_current_amd64.deb
+  when: ansible_facts['os_family'] == 'Debian' and chrome_deb_installed.rc != 0
+  become: true
+  tags:
+    - chrome
+
+- name: Google Chrome | Install (.rpm)
+  ansible.builtin.dnf:
+    name: /tmp/google-chrome-stable_current_x86_64.rpm
+    state: present
+    disable_gpg_check: true
+  when: ansible_facts['os_family'] == 'RedHat' and chrome_rpm_installed.rc != 0
+  become: true
+  tags:
+    - chrome

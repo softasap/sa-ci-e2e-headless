@@ -1,63 +1,60 @@
-
 ---
+# Selenium server (pinned GitHub release). Selenium 4.6+ bundles Selenium
+# Manager, which auto-resolves chromedriver/geckodriver at session time —
+# no driver pinning, no webdriver-manager service.
+- name: Selenium | Create log dir
+  ansible.builtin.file:
+    path: "{{ selenium_log_dir }}"
+    state: directory
+    mode: "0755"
+    owner: "{{ deploy_user }}"
+  become: true
+  tags:
+    - selenium
 
-  - name: Selenium | Create folder log
-    file: path={{ selenium_log_dir | default('/var/logs/selenium') }} state=directory mode=0755 owner="{{ deploy_user }}"
-    become: yes
-    tags:
-      - selenium
+- name: Selenium | Create target dir
+  ansible.builtin.file:
+    path: "{{ selenium_dir }}"
+    state: directory
+    mode: "0755"
+  become: true
+  tags:
+    - selenium
 
-  - name: Selenium | Check if is installed
-    command: test -x {{ selenium_dir }}/selenium-server-standalone.jar
-    register: selenium_present
-    changed_when: false
-    ignore_errors: yes
-    tags:
-      - selenium
+- name: Selenium | Download distribution {{ selenium_version }}
+  ansible.builtin.get_url:
+    url: "https://github.com/SeleniumHQ/selenium/releases/download/selenium-{{ selenium_version }}/selenium-server-{{ selenium_version }}.jar"
+    dest: "{{ selenium_jar_file }}"
+    mode: "0644"
+    timeout: 300
+  become: true
+  retries: 3
+  delay: 10
+  register: selenium_download
+  until: selenium_download is not failed
+  tags:
+    - selenium
 
-  - name: Selenium | Create target dir
-    file: path={{ selenium_dir }} state=directory mode=0755
-    when: selenium_present is failed
-    become: yes
-    tags:
-      - selenium
+- name: Selenium | Install systemd unit
+  ansible.builtin.template:
+    src: selenium_systemd.j2
+    dest: /etc/systemd/system/selenium.service
+    owner: root
+    group: root
+    mode: "0664"
+  when: ansible_facts['service_mgr'] == 'systemd'
+  become: true
+  tags:
+    - selenium
+  notify: Restart selenium
 
-
-  - name: Selenium | Download distribution
-    get_url:
-      url: "http://selenium-release.storage.googleapis.com/{{ selenium_version.split('.')[0] }}.{{ selenium_version.split('.')[1] }}/selenium-server-standalone-{{ selenium_version }}.jar"
-      dest: "{{ selenium_dir }}"
-    when: selenium_present is failed
-    become: yes
-    tags:
-      - selenium
-      - skip_ansible_lint
-
-  - name: Selenium |  Install
-    command: mv {{ selenium_dir }}/selenium-server-standalone-{{ selenium_version }}.jar {{ selenium_dir }}/selenium-server-standalone.jar
-    when: selenium_present is failed
-    become: yes
-    tags:
-      - selenium
-
-  - name: Selenium |  Add to startup (upstart)
-    template: src="{{ role_dir }}/templates/selenium_upstart.j2" dest=/etc/init.d/selenium owner=root group=root mode=0755
-    when: upstart_system == "upstart"
-    become: yes
-    tags:
-      - selenium
-
-  - name: Selenium |  Add to startup (systemd)
-    template: src="{{ role_dir }}/templates/selenium_systemd.j2" dest=/etc/systemd/system/selenium.service owner=root group=root mode=0664
-    when: upstart_system == "systemd"
-    become: yes
-    tags:
-      - selenium
-
-  - name: Selenium |  Run
-    service: name=selenium state=started enabled=yes
-    when: selenium_present is failed and docker_test is not defined
-    become: yes
-    tags:
-      - selenium
-    notify: restart selenium
+- name: Selenium | Run
+  ansible.builtin.service:
+    name: selenium
+    state: started
+    enabled: true
+  when: ansible_facts['service_mgr'] == 'systemd' and docker_test is not defined
+  become: true
+  tags:
+    - selenium
+  notify: Restart selenium

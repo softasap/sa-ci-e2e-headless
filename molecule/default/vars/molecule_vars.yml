@@ -1,0 +1,5 @@
+---
+# molecule vars for sa-ci-e2e-headless. The selenium jar needs a Java 11+
+# runtime; legacy role default assumed java preinstalled (option_install_java:
+# false), molecule turns the flag on so the stack is exercised end-to-end.
+option_install_java: true
