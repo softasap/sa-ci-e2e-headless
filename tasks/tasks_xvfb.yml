@@ -1,19 +1,34 @@
 ---
-  - name: XVFB | X virtual frame buffer (Xvfb)
-    apt: pkg="xvfb" state=present
-    become: yes
-    tags:
-      - xvfb
+# Xvfb virtual framebuffer. Service unit only on systemd hosts (alpine runs
+# openrc — the package is installed but no service is managed there).
+- name: Xvfb | Install X virtual frame buffer
+  ansible.builtin.package:
+    name: "{{ __ci_e2e_base_packages[ansible_facts['os_family']] }}"
+    state: present
+  become: true
+  tags:
+    - xvfb
 
-  - name: XVFB |  Add to startup (upstart)
-    template: src="{{ role_dir }}/templates/xvfb_upstart.j2" dest=/etc/init.d/xvfb owner=root group=root mode=0755
-    become: yes
-    tags:
-      - xvfb
+- name: Xvfb | Install systemd unit
+  ansible.builtin.template:
+    src: xvfb_systemd.j2
+    dest: /etc/systemd/system/xvfb.service
+    owner: root
+    group: root
+    mode: "0664"
+  when: ansible_facts['service_mgr'] == 'systemd'
+  become: true
+  tags:
+    - xvfb
+  notify: Restart xvfb
 
-  - name: Selenium |  Add to startup (systemd)
-    template: src="{{ role_dir }}/templates/xvfb_systemd.j2" dest=/etc/systemd/system/xvfb.service owner=root group=root mode=0664
-    when: upstart_system == "systemd"
-    become: yes
-    tags:
-      - xvfb
+- name: Xvfb | Run
+  ansible.builtin.service:
+    name: xvfb
+    state: started
+    enabled: true
+  when: ansible_facts['service_mgr'] == 'systemd' and docker_test is not defined
+  become: true
+  tags:
+    - xvfb
+  notify: Restart xvfb

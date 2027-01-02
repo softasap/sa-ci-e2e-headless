@@ -1,12 +1,12 @@
 [Unit]
-Description=Selenium Standalone Server
+Description=Selenium Grid standalone server
+After=network.target
 
 [Service]
 Type=simple
-User={{deploy_user}}
-
-Environment=DISPLAY=:{{headless_display}}
-ExecStart=/usr/bin/java {{selenium_java_opts}} -jar {{selenium_jar_file}} -log {{selenium_log_file}} {{selenium_jar_opts}}
+User={{ deploy_user }}
+ExecStart=/usr/bin/java {{ selenium_java_opts }} -jar {{ selenium_jar_file }} standalone --port {{ selenium_port }} {{ selenium_jar_opts }}
+Restart=on-failure
 
 [Install]
 WantedBy=multi-user.target

@@ -1,0 +1,5 @@
+---
+roles:
+  - name: softasap.sa-ci-e2e-headless
+    src: https://github.com/softasap/sa-ci-e2e-headless.git
+    version: master
