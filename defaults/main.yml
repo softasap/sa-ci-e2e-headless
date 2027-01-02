@@ -1,34 +1,41 @@
 ---
-# defaults file for sa-ci-e2e-headless
-  role_dir: "{{role_path}}"
-  deploy_user: "{{ansible_user_id}}"
+# sa-ci-e2e-headless — headless browser E2E testing stack.
+#
+# 2026 boilerplate port: Selenium server bumped 2.49.1 -> 4.55.0 (GitHub
+# releases; selenium 4.6+ bundles Selenium Manager, which auto-resolves
+# browser drivers — legacy chromedriver pinning is gone). PhantomJS,
+# Protractor and webdriver-manager are discontinued upstream and dropped —
+# see README "Discontinued tooling".
+role_dir: "{{ role_path }}"
+deploy_user: "{{ ansible_user_id }}"
 
-  options_install_selenium: true
-  options_install_webdriver: true
+options_install_selenium: true
 
-  selenium_version: 2.49.1
-  selenium_dir: /usr/local/share/selenium
-  selenium_log_dir: /var/log/selenium
-  selenium_log_file: "{{selenium_log_dir}}/selenium.log"
-  selenium_jar_file: "{{selenium_dir}}/selenium-server-standalone-{{selenium_version}}.jar"
+# Pinned Selenium server distribution (GitHub releases). Functional
+# acceptance: molecule verify boots the jar and polls /status.
+selenium_version: "4.55.0"
+selenium_dir: /usr/local/share/selenium
+selenium_log_dir: /var/log/selenium
+selenium_log_file: "{{ selenium_log_dir }}/selenium.log"
+selenium_jar_file: "{{ selenium_dir }}/selenium-server-{{ selenium_version }}.jar"
+selenium_port: 4444
+selenium_java_opts: "-Xmx500m -Xss1024k"
+selenium_jar_opts: ""
 
-  headless_display: "99"
+headless_display: "99"
+xvfb_args: ":{{ headless_display }} -noreset -ac -screen 0 1024x768x16"
 
-  xvbf_args: ":{{headless_display}} -extension RANDR -noreset -ac -screen {{headless_display}} 1024x768x16"
-  selenium_java_opts: "-Djava.security.egd=file:/dev/./urandom -Xmx500m -Xss1024k"
-  selenium_jar_opts: ""
+browser_chromium: true
+browser_firefox: true
+browser_google_chrome: true
 
-  browser_phantomjs: true
-  browser_chromium: true
-  browser_firefox: true
-  browser_google_chrome: true
+option_install_java: false
 
-  option_install_java: false
-
-  nvm_version: 0.31.1
-
-  option_nodejs_install_with_nvm: false
-  option_nodejs_link_globally: false
-  option_integrate_w_bash: false
-  option_integrate_w_zsh: false
-  nodejs_version: "6.9.2"
+# nvm + node path (optional). Bumped from legacy nvm 0.31.1 / node 6.9.2
+# to current upstream nvm v0.42.0 / Node.js 26 LTS (2026-12).
+nvm_version: "0.42.0"
+option_nodejs_install_with_nvm: false
+option_nodejs_link_globally: false
+option_integrate_w_bash: false
+option_integrate_w_zsh: false
+nodejs_version: "26"

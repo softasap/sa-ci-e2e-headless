@@ -1,12 +1,18 @@
 ---
 # handlers file for sa-ci-e2e-headless
+# Restart-only boilerplate; critical sequencing is inlined in tasks
+# (sa-docker precedent). Containers skip service restarts via docker_test.
 
-  - name: restart selenium
-    service: name=selenium state=restarted
-    become: yes
-    when: docker_test is not defined
+- name: Restart xvfb
+  ansible.builtin.service:
+    name: xvfb
+    state: restarted
+  become: true
+  when: ansible_facts['service_mgr'] == 'systemd' and docker_test is not defined
 
-  - name: restart webdriver
-    service: name=webdriver state=restarted
-    become: yes
-    when: docker_test is not defined
+- name: Restart selenium
+  ansible.builtin.service:
+    name: selenium
+    state: restarted
+  become: true
+  when: ansible_facts['service_mgr'] == 'systemd' and docker_test is not defined
